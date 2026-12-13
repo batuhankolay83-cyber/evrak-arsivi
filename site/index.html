@@ -20,6 +20,7 @@ p{margin:0}
 button{font:600 .95rem var(--body);border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:10px 14px;cursor:pointer}
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 button.link{border:0;background:none;color:var(--accent);padding:4px 0}
+button.danger{color:var(--bad);border-color:var(--bad)}
 button:disabled{opacity:.55;cursor:default}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 input,select{font:1rem var(--body);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px;width:100%;min-width:0}
@@ -43,6 +44,8 @@ label{display:flex;flex-direction:column;gap:4px;font-size:.88rem;color:var(--mu
 .evrak li{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)}
 .evrak li span{overflow-wrap:anywhere;min-width:0}
 .evrak button{padding:6px 10px;font-size:.85rem;flex:none}
+.evrak .islem{display:flex;gap:6px;flex:none;align-items:center}
+.duzelt{border-top:1px solid var(--line);padding-top:12px}
 details>summary{cursor:pointer;font-weight:600;color:var(--accent)}
 .liste{display:flex;flex-direction:column;gap:12px}
 ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
@@ -148,6 +151,7 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
   function hataMetni(e){
     var t=(e&&(e.message||e.error_description||e.msg))||'Bilinmeyen hata';
     if(/Invalid login credentials/i.test(t))return 'Kullanıcı adı ya da şifre yanlış.';
+    if(/banned/i.test(t))return 'Bu giriş kapatılmış. Müşavirinizle görüşün.';
     if(/Failed to fetch|NetworkError|Load failed/i.test(t))return 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip yeniden deneyin.';
     if(/duplicate key/i.test(t)&&/dosya_no/i.test(t))return 'Bu dosya numarası zaten var.';
     if(/duplicate key/i.test(t))return 'Bu kayıt zaten var.';
@@ -172,8 +176,9 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
   async function profilYukle(){
     var u=await sb.auth.getUser();
     if(u.error||!u.data.user){profil=null;goster();return;}
-    var r=await sb.from('profiller').select('kullanici_id,ofis_id,rol,firma_id,kullanici_adi,ofisler(ad),firmalar(ad)').eq('kullanici_id',u.data.user.id).maybeSingle();
+    var r=await sb.from('profiller').select('kullanici_id,ofis_id,rol,firma_id,kullanici_adi,kapali_zaman,ofisler(ad),firmalar(ad)').eq('kullanici_id',u.data.user.id).maybeSingle();
     if(r.error||!r.data){profil=null;goster();mesaj(r.error?hataMetni(r.error):'Hesabınız bir ofise bağlı değil. Müşavirinizle görüşün.','bad');await sb.auth.signOut();return;}
+    if(r.data.kapali_zaman){profil=null;goster();mesaj('Bu giriş kapatılmış. Müşavirinizle görüşün.','bad');await sb.auth.signOut();return;}
     profil=r.data;
     $('ust-bilgi').textContent=(profil.ofisler?profil.ofisler.ad:'')+(profil.rol==='musteri'&&profil.firmalar?' · '+profil.firmalar.ad:'')+' · '+profil.kullanici_adi;
     goster();
@@ -210,6 +215,62 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
     if(w){w.location.href=r.data.signedUrl;durum.textContent='';}
     else{clear(durum);var a=el('a',null,'Belgeyi açmak için dokunun');a.href=r.data.signedUrl;a.target='_blank';a.rel='noopener';durum.appendChild(a);}
   }
+  /* İki adımlı onay: ilk dokunuş sorar, ikincisi yapar */
+  function onayli(btn,soru,islem){
+    var asil=btn.textContent,zaman=null,an=0;
+    function geri(){btn.dataset.onay='';btn.textContent=asil;}
+    btn.addEventListener('click',async function(){
+      if(btn.dataset.onay!=='1'){btn.dataset.onay='1';btn.textContent=soru;an=Date.now();zaman=setTimeout(geri,5000);return;}
+      if(Date.now()-an<500)return;
+      clearTimeout(zaman);btn.disabled=true;
+      try{await islem();}finally{btn.disabled=false;geri();}
+    });
+  }
+  async function evrakSil(e,d,durum){
+    durum.textContent='Siliniyor…';
+    var s=await sb.storage.from('evrak').remove([e.yol]);
+    if(s.error){durum.textContent='Evrak silinemedi: '+hataMetni(s.error);return;}
+    var r=await sb.from('evraklar').delete().eq('id',e.id).select('id');
+    if(r.error||!r.data||!r.data.length){durum.textContent='Evrak silinemedi: '+(r.error?hataMetni(r.error):'Bu işlem için yetkiniz yok.');return;}
+    mesaj('Evrak silindi.','ok');await dosyaYukle(d.id);
+  }
+  function secenekli(liste,deger){
+    var s=el('select'),var_=false;
+    liste.forEach(function(x){var o=el('option',null,x[1]);o.value=x[0];s.appendChild(o);if(String(x[0])===String(deger))var_=true;});
+    if(!var_&&deger!==null&&deger!==undefined&&deger!==''){var o=el('option',null,String(deger));o.value=deger;s.appendChild(o);}
+    s.value=(deger===null||deger===undefined)?'':String(deger);
+    return s;
+  }
+  function duzeltForm(d){
+    var f=el('form','grid three duzelt');f.hidden=true;
+    function alan(etiket,girdi){var l=el('label',null,etiket);l.appendChild(girdi);f.appendChild(l);return girdi;}
+    function metin(deger,zorunlu){var i=el('input');i.value=deger||'';if(zorunlu)i.required=true;return i;}
+    var firma=alan('Firma',secenekli(firmalar.map(function(x){return [x.id,x.ad];}),d.firma_id));
+    var no=alan('Dosya no',metin(d.dosya_no,true));
+    var islem=alan('İşlem',secenekli(['İthalat','İhracat','Transit','Antrepo','Diğer'].map(function(x){return [x,x];}),d.islem));
+    var tarih=alan('Tarih',metin(String(d.tarih||'').slice(0,10),true));tarih.type='date';
+    var beyan=alan('Beyanname no',metin(d.beyanname_no));
+    var fatura=alan('Fatura no',metin(d.fatura_no));
+    var takip=alan('Müşterinin takip no',metin(d.takip_no));
+    var yil=alan('Saklama süresi',secenekli([[5,'5 yıl'],[8,'8 yıl'],[10,'10 yıl']],d.saklama_yil));
+    var dug=el('div','row');dug.style.alignItems='flex-end';
+    var kaydet=el('button','primary','Kaydet');kaydet.type='submit';
+    var vazgec=el('button',null,'Vazgeç');vazgec.type='button';vazgec.addEventListener('click',function(){f.hidden=true;});
+    dug.appendChild(kaydet);dug.appendChild(vazgec);f.appendChild(dug);
+    var not=el('p','small muted','Firmayı değiştirirseniz bu dosyanın evrakını yeni firmanın kullanıcıları görür, eski firmanınkiler göremez.');
+    not.style.gridColumn='1/-1';f.appendChild(not);
+    f.addEventListener('submit',async function(ev){
+      ev.preventDefault();
+      if(!no.value.trim()){not.className='small msg bad';not.textContent='Dosya no boş olamaz.';return;}
+      kaydet.disabled=true;
+      var r=await sb.from('dosyalar').update({firma_id:firma.value,dosya_no:no.value.trim(),islem:islem.value||null,tarih:tarih.value,
+        beyanname_no:beyan.value.trim()||null,fatura_no:fatura.value.trim()||null,takip_no:takip.value.trim()||null,saklama_yil:parseInt(yil.value,10)}).eq('id',d.id).select('id');
+      kaydet.disabled=false;
+      if(r.error||!r.data||!r.data.length){not.className='small msg bad';not.textContent='Kaydedilemedi: '+(r.error?hataMetni(r.error):'Bu işlem için yetkiniz yok.');return;}
+      mesaj('Dosya bilgileri düzeltildi.','ok');await dosyaYukle(d.id);
+    });
+    return f;
+  }
   function dosyaKart(d,musavirMi){
     var c=el('article','card'),ust=el('div','row between'),sol=el('div','row');
     sol.appendChild(el('span','dosya-no',d.dosya_no));if(d.islem)sol.appendChild(el('span','chip',d.islem));
@@ -221,8 +282,11 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
     det.appendChild(el('summary',null,evraklar.length?evraklar.length+' evrak':'Henüz evrak yok'));
     evraklar.forEach(function(e){
       var li=el('li');li.appendChild(el('span',null,e.tur+' · '+e.dosya_adi));
+      var is=el('div','islem');
       var b=el('button',null,'Aç');b.type='button';b.addEventListener('click',function(){evrakAc(e,durum);});
-      li.appendChild(b);ul.appendChild(li);
+      is.appendChild(b);
+      if(musavirMi){var sb_=el('button','danger','Sil');sb_.type='button';onayli(sb_,'Emin misiniz? Sil',function(){return evrakSil(e,d,durum);});is.appendChild(sb_);}
+      li.appendChild(is);ul.appendChild(li);
     });
     det.appendChild(ul);det.appendChild(durum);
     if(musavirMi){
@@ -252,7 +316,14 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
     }
     c.appendChild(det);
     var bitis=parseInt(String(d.tarih).slice(0,4),10)+d.saklama_yil;
-    c.appendChild(el('span','small muted','Saklama süresi '+d.saklama_yil+' yıl, '+bitis+' sonuna kadar'));
+    var alt=el('div','row between');
+    alt.appendChild(el('span','small muted','Saklama süresi '+d.saklama_yil+' yıl, '+bitis+' sonuna kadar'));
+    c.appendChild(alt);
+    if(musavirMi){
+      var df=duzeltForm(d),db=el('button',null,'Bilgileri düzelt');db.type='button';db.style.padding='6px 10px';db.style.fontSize='.85rem';
+      db.addEventListener('click',function(){df.hidden=!df.hidden;if(!df.hidden)df.querySelector('input').focus();});
+      alt.appendChild(db);c.appendChild(df);
+    }
     c.dataset.id=d.id;
     return c;
   }
@@ -276,7 +347,7 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
     var r=await sb.from('firmalar').select('id,ad').order('ad');
     if(r.error){mesaj(hataMetni(r.error),'bad');return;}
     firmalar=r.data||[];
-    var p=await sb.from('profiller').select('kullanici_id,kullanici_adi,rol,firma_id');profiller=p.data||[];
+    var p=await sb.from('profiller').select('kullanici_id,kullanici_adi,rol,firma_id,kapali_zaman');profiller=p.data||[];
     [['d-firma','Bütün firmalar'],['n-firma',null]].forEach(function(x){
       var s=$(x[0]),eski=s.value;clear(s);
       if(x[1]){var o=el('option',null,x[1]);o.value='';s.appendChild(o);}
@@ -315,8 +386,31 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
     if(!firmalar.length){l.appendChild(el('p','muted','Henüz firma yok. Yukarıdan ekleyin.'));return;}
     firmalar.forEach(function(f){
       var c=el('article','card');c.appendChild(el('h3',null,f.ad));
-      var girisler=profiller.filter(function(p){return p.firma_id===f.id;});
-      c.appendChild(el('p','small muted',girisler.length?'Girişi olan kullanıcılar: '+girisler.map(function(p){return p.kullanici_adi;}).join(', '):'Bu firmanın henüz girişi yok.'));
+      var gk=el('div');c.appendChild(gk);
+      function girisCiz(){
+        clear(gk);
+        var girisler=profiller.filter(function(p){return p.firma_id===f.id;});
+        if(!girisler.length){gk.appendChild(el('p','small muted','Bu firmanın henüz girişi yok.'));return;}
+        gk.appendChild(el('p','small muted','Bu firmanın girişleri'));
+        var ul=el('ul','evrak');
+        girisler.forEach(function(p){
+          var li=el('li');li.appendChild(el('span','mono',p.kullanici_adi));
+          if(p.kapali_zaman){li.appendChild(el('span','small muted','Kapatıldı · '+trZaman(p.kapali_zaman)));}
+          else{
+            var kb=el('button','danger','Girişi kapat');kb.type='button';
+            onayli(kb,'Emin misiniz? Kapat',async function(){
+              var r=await sb.rpc('musteri_girisi_kapat',{p_kullanici_id:p.kullanici_id});
+              if(r.error){mesaj(hataMetni(r.error),'bad');return;}
+              mesaj('"'+p.kullanici_adi+'" girişi kapatıldı. Bu kullanıcı artık giremez.','ok');
+              await firmaYukle();girisCiz();
+            });
+            li.appendChild(kb);
+          }
+          ul.appendChild(li);
+        });
+        gk.appendChild(ul);
+      }
+      girisCiz();
       var form=el('form','grid three'),ad=el('input'),sifre=el('input'),btn=el('button','primary','Giriş aç');
       ad.placeholder='Kullanıcı adı (örnek: narova)';ad.required=true;ad.autocapitalize='none';ad.spellcheck=false;ad.setAttribute('aria-label','Kullanıcı adı');
       sifre.placeholder='Şifre (en az 8 karakter)';sifre.required=true;sifre.minLength=8;sifre.setAttribute('aria-label','Şifre');
@@ -328,7 +422,7 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
         btn.disabled=false;
         if(r.error){not.className='small msg bad';not.textContent=hataMetni(r.error);return;}
         not.className='small msg ok';not.textContent='Giriş açıldı. Müşteriye iletin: kullanıcı adı "'+ad.value.trim().toLowerCase()+'", şifre "'+sifre.value+'". İlk girişte şifresini değiştirmesini söyleyin.';
-        ad.value='';sifre.value='';await firmaYukle();
+        ad.value='';sifre.value='';await firmaYukle();girisCiz();
       });
       c.appendChild(form);c.appendChild(not);l.appendChild(c);
     });
