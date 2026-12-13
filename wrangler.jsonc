@@ -1,0 +1,8 @@
+{
+  // Yalnızca statik site: Worker kodu yok, site/ klasörü yayınlanır
+  "name": "evrak-arsivi",
+  "compatibility_date": "2026-11-18",
+  "assets": {
+    "directory": "./site"
+  }
+}
