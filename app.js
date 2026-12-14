@@ -60,7 +60,7 @@
     ['d-liste','f-liste','k-liste','m-liste'].forEach(function(id){clear($(id));});
     ['d-ara','m-ara','s-mevcut','s-yeni','s-tekrar','g-sifre','f-ad'].forEach(function(id){$(id).value='';});
     $('d-sayi').textContent='';$('m-sayi').textContent='';
-    clear($('n-firma'));var df=$('d-firma');while(df.options.length>1)df.remove(1);df.value='';
+    clear($('n-firma'));var df=$('d-firma');while(df.options.length>1)df.remove(1);df.value='';$('d-durum').value='';$('n-durum').value='evrak_bekleniyor';
     $('sifre').hidden=true;$('yeni-dosya').open=false;
     if(!mesajKalsin)mesaj('');
     goster();
@@ -178,14 +178,47 @@
     });
     return f;
   }
+  var DURUMLAR=[['evrak_bekleniyor','Evrak bekleniyor'],['hazirlaniyor','Beyanname hazırlanıyor'],['tescil','Tescil edildi'],['muayene','Muayenede'],['vergi','Vergiler ödendi'],['cikis','Çıkış yapıldı']];
+  function durumSira(k){for(var i=0;i<DURUMLAR.length;i++){if(DURUMLAR[i][0]===k)return i;}return 0;}
+  function durumAd(k){return DURUMLAR[durumSira(k)][1];}
+  function durumBlok(d,musavirMi){
+    var b=el('div','durum'),sira=durumSira(d.durum),ust=el('div','row between');
+    ust.appendChild(el('span','durum-ad',durumAd(d.durum)));
+    ust.appendChild(el('span','small muted',(sira+1)+'/'+DURUMLAR.length+(d.durum_zaman?' · '+trZaman(d.durum_zaman):'')));
+    b.appendChild(ust);
+    var cubuk=el('div','adim'+(d.durum==='cikis'?' bitti':''));
+    cubuk.setAttribute('role','img');cubuk.setAttribute('aria-label','Aşama '+(sira+1)+' / '+DURUMLAR.length+': '+durumAd(d.durum));
+    DURUMLAR.forEach(function(x,i){cubuk.appendChild(el('i',i<=sira?'t':null));});
+    b.appendChild(cubuk);
+    if(musavirMi){
+      var l=el('label',null,'Aşamayı değiştir'),sec=secenekli(DURUMLAR,d.durum),not=el('span','small');
+      sec.addEventListener('change',async function(){
+        sec.disabled=true;
+        var r=await sb.from('dosyalar').update({durum:sec.value}).eq('id',d.id).select('id');
+        sec.disabled=false;
+        if(r.error||!r.data||!r.data.length){sec.value=d.durum;not.className='small msg bad';not.textContent='Aşama değiştirilemedi: '+(r.error?hataMetni(r.error):'Bu işlem için yetkiniz yok.');return;}
+        mesaj(d.dosya_no+': '+durumAd(sec.value)+'.','ok');await dosyaYukle(d.id);
+      });
+      l.appendChild(sec);b.appendChild(l);b.appendChild(not);
+    }
+    var gecmis=(d.durum_gecmisi||[]).slice().sort(function(a,c){return a.zaman<c.zaman?-1:1;});
+    if(gecmis.length>1){
+      var det=el('details','gecmis'),ul=el('ul','plain small');
+      det.appendChild(el('summary',null,'Aşama geçmişi'));
+      gecmis.forEach(function(g){ul.appendChild(el('li','muted',trZaman(g.zaman)+' · '+durumAd(g.durum)));});
+      det.appendChild(ul);b.appendChild(det);
+    }
+    return b;
+  }
   function dosyaKart(d,musavirMi){
     var c=el('article','card'),ust=el('div','row between'),sol=el('div','row');
     sol.appendChild(el('span','dosya-no',d.dosya_no));if(d.islem)sol.appendChild(el('span','chip',d.islem));
     ust.appendChild(sol);ust.appendChild(el('span','muted',trDate(d.tarih)));c.appendChild(ust);
     if(musavirMi&&d.firmalar)c.appendChild(el('strong',null,d.firmalar.ad));
     var n=el('div','numaralar');n.appendChild(numara('Beyanname',d.beyanname_no));n.appendChild(numara('Fatura',d.fatura_no));n.appendChild(numara('Müşteri takip no',d.takip_no));c.appendChild(n);
+    c.appendChild(durumBlok(d,musavirMi));
     var evraklar=(d.evraklar||[]).slice().sort(function(a,b){return a.olusturma<b.olusturma?-1:1;});
-    var det=el('details'),ul=el('ul','evrak'),durum=el('p','small muted');
+    var det=el('details','evraklar'),ul=el('ul','evrak'),durum=el('p','small muted');
     det.appendChild(el('summary',null,evraklar.length?evraklar.length+' evrak':'Henüz evrak yok'));
     evraklar.forEach(function(e){
       var li=el('li');li.appendChild(el('span',null,e.tur+' · '+e.dosya_adi));
@@ -237,9 +270,10 @@
     return c;
   }
   function temizArama(q){return String(q||'').trim().replace(/[,()%*\\"']/g,' ').replace(/\s+/g,' ').slice(0,60);}
-  async function dosyaSorgu(q,firmaId){
-    var s=sb.from('dosyalar').select('id,dosya_no,islem,tarih,beyanname_no,fatura_no,takip_no,saklama_yil,firma_id,firmalar(ad),evraklar(id,tur,dosya_adi,yol,olusturma)').order('tarih',{ascending:false}).order('olusturma',{ascending:false}).limit(60);
+  async function dosyaSorgu(q,firmaId,durumF){
+    var s=sb.from('dosyalar').select('id,dosya_no,islem,tarih,beyanname_no,fatura_no,takip_no,saklama_yil,firma_id,durum,durum_zaman,firmalar(ad),evraklar(id,tur,dosya_adi,yol,olusturma),durum_gecmisi(durum,zaman)').order('tarih',{ascending:false}).order('olusturma',{ascending:false}).limit(60);
     if(firmaId)s=s.eq('firma_id',firmaId);
+    if(durumF==='devam')s=s.neq('durum','cikis');else if(durumF)s=s.eq('durum',durumF);
     q=temizArama(q);
     if(q){var p='"%'+q+'%"';s=s.or('dosya_no.ilike.'+p+',beyanname_no.ilike.'+p+',fatura_no.ilike.'+p+',takip_no.ilike.'+p);}
     return await s;
@@ -266,18 +300,19 @@
     $('firma-yok').hidden=firmalar.length>0;$('dosya-form').hidden=firmalar.length===0;
   }
   async function dosyaYukle(acikId){
-    var r=await dosyaSorgu($('d-ara').value,$('d-firma').value);
+    var r=await dosyaSorgu($('d-ara').value,$('d-firma').value,$('d-durum').value);
     var l=$('d-liste');clear(l);
     if(r.error){$('d-sayi').textContent='Dosyalar getirilemedi: '+hataMetni(r.error);return;}
     $('d-sayi').textContent=r.data.length?r.data.length+' dosya':'Dosya bulunamadı. Aramayı kısaltın ya da yeni dosya açın.';
-    r.data.forEach(function(d){var k=dosyaKart(d,true);if(acikId&&d.id===acikId)k.querySelector('details').open=true;l.appendChild(k);});
+    r.data.forEach(function(d){var k=dosyaKart(d,true);if(acikId&&d.id===acikId)k.querySelector('details.evraklar').open=true;l.appendChild(k);});
   }
   $('d-ara').addEventListener('input',function(){clearTimeout(aramaZaman);aramaZaman=setTimeout(function(){dosyaYukle();},300);});
   $('d-firma').addEventListener('change',function(){dosyaYukle();});
+  $('d-durum').addEventListener('change',function(){dosyaYukle();});
   $('dosya-form').addEventListener('submit',async function(ev){
     ev.preventDefault();
     var kayit={ofis_id:profil.ofis_id,firma_id:$('n-firma').value,dosya_no:$('n-no').value.trim(),islem:$('n-islem').value,tarih:$('n-tarih').value,
-      beyanname_no:$('n-beyan').value.trim()||null,fatura_no:$('n-fatura').value.trim()||null,takip_no:$('n-takip').value.trim()||null,saklama_yil:parseInt($('n-yil').value,10)};
+      beyanname_no:$('n-beyan').value.trim()||null,fatura_no:$('n-fatura').value.trim()||null,takip_no:$('n-takip').value.trim()||null,saklama_yil:parseInt($('n-yil').value,10),durum:$('n-durum').value};
     var r=await sb.from('dosyalar').insert(kayit).select('id').single();
     if(r.error){mesaj(hataMetni(r.error),'bad');return;}
     ['n-no','n-beyan','n-fatura','n-takip'].forEach(function(i){$(i).value='';});
@@ -350,7 +385,7 @@
 
   /* ---------- Müşteri ---------- */
   async function musteriYukle(){
-    var r=await dosyaSorgu($('m-ara').value,null);
+    var r=await dosyaSorgu($('m-ara').value,null,null);
     var l=$('m-liste');clear(l);
     if(r.error){$('m-sayi').textContent='Dosyalar getirilemedi: '+hataMetni(r.error);return;}
     $('m-sayi').textContent=r.data.length?r.data.length+' dosyanız görünüyor.':'Bu numarayla eşleşen dosyanız yok.';

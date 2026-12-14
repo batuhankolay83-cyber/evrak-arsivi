@@ -52,6 +52,13 @@ label{display:flex;flex-direction:column;gap:4px;font-size:.88rem;color:var(--mu
 details>summary{cursor:pointer;font-weight:600;color:var(--accent)}
 .liste{display:flex;flex-direction:column;gap:12px}
 ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.durum{display:flex;flex-direction:column;gap:8px;background:var(--bg);border-radius:10px;padding:12px}
+.durum-ad{font-weight:700}
+.adim{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+.adim i{height:7px;border-radius:4px;background:var(--line)}
+.adim i.t{background:var(--accent)}
+.adim.bitti i.t{background:var(--ok)}
+.durum select{width:auto}
 </style>
 </head>
 <body>
@@ -97,9 +104,10 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
     </nav>
 
     <div id="s-dosyalar" style="display:flex;flex-direction:column;gap:16px">
-      <div class="grid two">
+      <div class="grid three">
         <label>Numara ile ara (dosya, beyanname, fatura, takip)<input id="d-ara" type="search" placeholder="Örnek: 004512"></label>
         <label>Firma<select id="d-firma"><option value="">Bütün firmalar</option></select></label>
+        <label>Aşama<select id="d-durum"><option value="">Bütün aşamalar</option><option value="devam">Devam edenler</option><option value="evrak_bekleniyor">Evrak bekleniyor</option><option value="hazirlaniyor">Beyanname hazırlanıyor</option><option value="tescil">Tescil edildi</option><option value="muayene">Muayenede</option><option value="vergi">Vergiler ödendi</option><option value="cikis">Çıkış yapıldı</option></select></label>
       </div>
       <details class="card" id="yeni-dosya">
         <summary>Yeni dosya aç</summary>
@@ -111,6 +119,7 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
           <label>Beyanname no<input id="n-beyan"></label>
           <label>Fatura no<input id="n-fatura"></label>
           <label>Müşterinin takip no<input id="n-takip"></label>
+          <label>Aşama<select id="n-durum"><option value="evrak_bekleniyor">Evrak bekleniyor</option><option value="hazirlaniyor">Beyanname hazırlanıyor</option><option value="tescil">Tescil edildi</option><option value="muayene">Muayenede</option><option value="vergi">Vergiler ödendi</option><option value="cikis">Çıkış yapıldı</option></select></label>
           <label>Saklama süresi<select id="n-yil"><option value="5">5 yıl</option><option value="8">8 yıl</option><option value="10">10 yıl</option></select></label>
           <div class="row" style="align-items:flex-end"><button class="primary" type="submit">Dosyayı aç</button></div>
         </form>
@@ -143,6 +152,6 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 </div>
 
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
