@@ -234,6 +234,15 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
     if(r.error||!r.data||!r.data.length){durum.textContent='Evrak silinemedi: '+(r.error?hataMetni(r.error):'Bu işlem için yetkiniz yok.');return;}
     mesaj('Evrak silindi.','ok');await dosyaYukle(d.id);
   }
+  function dosyaTipi(file){
+    var t={'application/pdf':['pdf','application/pdf'],'image/jpeg':['jpg','image/jpeg'],'image/png':['png','image/png']}[file.type];
+    if(t)return t;
+    var u=(String(file.name).split('.').pop()||'').toLowerCase();
+    if(u==='pdf')return ['pdf','application/pdf'];
+    if(u==='jpg'||u==='jpeg')return ['jpg','image/jpeg'];
+    if(u==='png')return ['png','image/png'];
+    return null;
+  }
   function secenekli(liste,deger){
     var s=el('select'),var_=false;
     liste.forEach(function(x){var o=el('option',null,x[1]);o.value=x[0];s.appendChild(o);if(String(x[0])===String(deger))var_=true;});
@@ -301,9 +310,10 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
         for(var i=0;i<files.length;i++){
           var file=files[i];durum.textContent=(i+1)+'/'+files.length+' yükleniyor: '+file.name;
           if(file.size>20*1024*1024){durum.textContent=file.name+': dosya 20 MB sınırını aşıyor.';continue;}
-          var uz=(file.name.split('.').pop()||'pdf').toLowerCase().replace(/[^a-z0-9]/g,'');
-          var yol=profil.ofis_id+'/'+d.id+'/'+crypto.randomUUID()+'.'+uz;
-          var up=await sb.storage.from('evrak').upload(yol,file,{contentType:file.type||'application/pdf',upsert:false});
+          var tip=dosyaTipi(file);
+          if(!tip){durum.textContent=file.name+': bu dosya türü yüklenemiyor. PDF, JPG ya da PNG seçin.';continue;}
+          var yol=profil.ofis_id+'/'+d.id+'/'+crypto.randomUUID()+'.'+tip[0];
+          var up=await sb.storage.from('evrak').upload(yol,file,{contentType:tip[1],upsert:false});
           if(up.error){durum.textContent=file.name+' yüklenemedi: '+hataMetni(up.error);continue;}
           var ins=await sb.from('evraklar').insert({dosya_id:d.id,ofis_id:profil.ofis_id,firma_id:d.firma_id,tur:tur.value,dosya_adi:file.name,yol:yol,boyut:file.size});
           if(ins.error){durum.textContent=file.name+' kaydedilemedi: '+hataMetni(ins.error);continue;}
