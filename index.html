@@ -59,6 +59,11 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 .adim i.t{background:var(--accent)}
 .adim.bitti i.t{background:var(--ok)}
 .durum select{width:auto}
+.chipler{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip.var{background:var(--ok-soft);color:var(--ok)}
+.chip.eksik{background:var(--warn-soft);color:var(--warn)}
+.sure-liste button{width:100%;text-align:left;font-weight:400;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.msg.warn{background:var(--warn-soft);color:var(--warn)}
 </style>
 </head>
 <body>
@@ -120,11 +125,14 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
           <label>Fatura no<input id="n-fatura"></label>
           <label>Müşterinin takip no<input id="n-takip"></label>
           <label>Aşama<select id="n-durum"><option value="evrak_bekleniyor">Evrak bekleniyor</option><option value="hazirlaniyor">Beyanname hazırlanıyor</option><option value="tescil">Tescil edildi</option><option value="muayene">Muayenede</option><option value="vergi">Vergiler ödendi</option><option value="cikis">Çıkış yapıldı</option></select></label>
+          <label>Son tarih (varsa)<input id="n-son" type="date"></label>
+          <label>Son tarih neyin<select id="n-konu"><option value="">Yok</option><option>T1 süresi</option><option>Serbest süre (demuraj)</option><option>Geçici ithalat süresi</option><option>Antrepo süresi</option><option>Diğer</option></select></label>
           <label>Saklama süresi<select id="n-yil"><option value="5">5 yıl</option><option value="8">8 yıl</option><option value="10">10 yıl</option></select></label>
           <div class="row" style="align-items:flex-end"><button class="primary" type="submit">Dosyayı aç</button></div>
         </form>
         <p class="muted small" id="firma-yok" hidden>Önce "Firmalar ve girişler" bölümünden bir firma ekleyin.</p>
       </details>
+      <div class="card sure-liste" id="d-sure" hidden><h3>Süresi yaklaşan dosyalar</h3><ul class="plain" id="d-sure-liste"></ul></div>
       <p class="muted small" id="d-sayi" role="status"></p>
       <div class="liste" id="d-liste"></div>
     </div>
@@ -152,6 +160,6 @@ ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 </div>
 
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
