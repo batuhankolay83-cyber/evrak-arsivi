@@ -239,6 +239,26 @@
   }
   var TURLER_OFIS=['Fatura','Beyanname','Çeki listesi','Konşimento','CMR','A.TR','Menşe şahadetnamesi','T1','TIR karnesi','Dekont','Vergi makbuzu','Diğer'];
   var TURLER_MUSTERI=['Fatura','Çeki listesi','Konşimento','CMR','A.TR','Menşe şahadetnamesi','Dekont','Diğer'];
+  // Dosya adından evrak türünü tahmin eder; emin olamazsa null döner
+  var TUR_IPUCU=[
+    [/beyanname/,'Beyanname'],
+    [/ceki|packing/,'Çeki listesi'],
+    [/konsimento|bill.?of.?lading|(^|[^a-z])b[\/_-]?l([^a-z]|$)/,'Konşimento'],
+    [/(^|[^a-z])cmr([^a-z]|$)/,'CMR'],
+    [/(^|[^a-z])a[._-]?tr([^a-z]|$)/,'A.TR'],
+    [/mense|origin/,'Menşe şahadetnamesi'],
+    [/(^|[^a-z0-9])t1([^a-z0-9]|$)/,'T1'],
+    [/karne|(^|[^a-z])tir([^a-z]|$)/,'TIR karnesi'],
+    [/dekont|swift/,'Dekont'],
+    [/makbuz/,'Vergi makbuzu'],
+    [/fatura|invoice|(^|[^a-z])inv([^a-z]|$)/,'Fatura']
+  ];
+  function turTahmin(ad,izinli){
+    var s=String(ad||'').replace(/\.[A-Za-z0-9]{2,5}$/,'').replace(/İ/g,'I').toLowerCase()
+      .replace(/ı/g,'i').replace(/ş/g,'s').replace(/ç/g,'c').replace(/ğ/g,'g').replace(/ö/g,'o').replace(/ü/g,'u');
+    for(var i=0;i<TUR_IPUCU.length;i++){if(TUR_IPUCU[i][0].test(s)&&izinli.indexOf(TUR_IPUCU[i][1])>=0)return TUR_IPUCU[i][1];}
+    return null;
+  }
   function yenile(id){return profil&&profil.rol==='musavir'?dosyaYukle(id):musteriYukle(id);}
   function dosyaKart(d,musavirMi){
     var c=el('article','card'),ust=el('div','row between'),sol=el('div','row');
@@ -265,10 +285,18 @@
     {
       if(!musavirMi){var yn=el('p','small muted','Müşavirinize evrak göndermek için türünü seçin, dosyayı ekleyin ve Yükle\'ye basın.');yn.style.marginTop='10px';det.appendChild(yn);}
       var f=el('div','row');f.style.marginTop='10px';
-      var tur=el('select');(musavirMi?TURLER_OFIS:TURLER_MUSTERI).forEach(function(t){tur.appendChild(el('option',null,t));});
+      var izinliTur=musavirMi?TURLER_OFIS:TURLER_MUSTERI;
+      var tur=el('select');izinliTur.forEach(function(t){tur.appendChild(el('option',null,t));});
       tur.style.width='auto';tur.setAttribute('aria-label','Evrak türü');
       var inp=el('input');inp.type='file';inp.accept='application/pdf,image/jpeg,image/png';inp.multiple=true;inp.style.flex='1';inp.style.minWidth='180px';inp.setAttribute('aria-label','Yüklenecek dosya');
       var btn=el('button','primary','Yükle');btn.type='button';
+      // Tek dosyada türü adından önerir (değiştirilebilir); çoklu seçimde her dosyanın türü kendi adından alınır
+      inp.addEventListener('change',function(){
+        var sec=Array.prototype.slice.call(inp.files||[]);
+        if(sec.length===1){var g=turTahmin(sec[0].name,izinliTur);if(g){tur.value=g;durum.textContent='Tür dosya adından "'+g+'" olarak seçildi. Yanlışsa değiştirin.';}else{durum.textContent='Evrak türünü seçip Yükle\'ye basın.';}}
+        else if(sec.length>1){durum.textContent=sec.length+' dosya seçildi. Türler dosya adından belirlenir; adından anlaşılmayanlar "'+tur.value+'" olarak kaydedilir.';}
+      });
+      tur.addEventListener('change',function(){var sec=inp.files?inp.files.length:0;if(sec>1)durum.textContent=sec+' dosya seçildi. Türler dosya adından belirlenir; adından anlaşılmayanlar "'+tur.value+'" olarak kaydedilir.';});
       btn.addEventListener('click',async function(){
         var files=Array.prototype.slice.call(inp.files||[]);if(!files.length){durum.textContent='Önce dosya seçin.';return;}
         btn.disabled=true;var tamam=0;
@@ -281,7 +309,7 @@
           var yol=profil.ofis_id+'/'+d.id+'/'+crypto.randomUUID()+'.'+tip[0];
           var up=await sb.storage.from('evrak').upload(yol,file,{contentType:tip[1],upsert:false});
           if(up.error){durum.textContent=file.name+' yüklenemedi: '+hataMetni(up.error);continue;}
-          var ins=await sb.from('evraklar').insert({dosya_id:d.id,ofis_id:profil.ofis_id,firma_id:d.firma_id,tur:tur.value,dosya_adi:file.name,yol:yol,boyut:file.size});
+          var ins=await sb.from('evraklar').insert({dosya_id:d.id,ofis_id:profil.ofis_id,firma_id:d.firma_id,tur:(files.length>1?(turTahmin(file.name,izinliTur)||tur.value):tur.value),dosya_adi:file.name,yol:yol,boyut:file.size});
           if(ins.error){await sb.storage.from('evrak').remove([yol]);durum.textContent=file.name+' kaydedilemedi: '+hataMetni(ins.error);continue;}
           tamam++;
         }
